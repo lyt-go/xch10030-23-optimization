@@ -75,3 +75,45 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 修复实施中断恢复（工序恢复凭据）
+
+修复实施影像上传中断后重开时，修复师可在「工序恢复」页面（`/recovery`）继续补齐前后影像，
+并拿到与实际完成工序一致的恢复凭据。领域逻辑集中在
+`backend/app/services/restore_recovery.py`，路由为 `backend/app/routers/recovery.py`。
+
+凭据与不变量：
+
+- **前图原案回查**：第一次上传即收件的前图记录影像引用、采集时间与批次；馆外复核员依前图
+  实测后签收测量凭据（`MRC-{工序号}`），真实测量续验持续有效。
+- **后图多来源逐笔收件**：同一工序的后图区分「原时候相机文件」与「现场重拍」两个来源，
+  各发独立收件凭据（`RC-{工序号}-{序号}`）；传输中可登记，复核员重试原读数请求到达后转为
+  已收件，已收件影像均可核对。同一来源、同一影像不得重复收件。
+- **复核不指定采用**：复核员只给出「满足/不满足本次工序取证要求」的结论，不指定采用哪张。
+- **唯一生效与唯一完工**：续验（继续原验收申请）按「原时候相机文件优先、其次现场重拍」的
+  确定规则只采纳一张合格后图，发唯一生效收件凭据并登记一次完工凭据（`CMP-{工序号}`）；
+  未采纳影像保留出处与采集时间，仅留存核对，不会被同时签作完成证明。重复续验幂等返回原凭据。
+- **验收核对**：`restore_accept` 的「通过验收」按关联工序的恢复凭据核对，凭据未齐不予通过，
+  通过后回填完工/测量/采纳凭据号；同一笔验收申请重复通过被拒，保证一次有效完工。
+
+恢复接口（前缀 `/api/restore`）：
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| GET | `/recoveries` | 列出所有恢复中工序及凭据状态 |
+| GET | `/recoveries/{entry_id}` | 按原案回查单个工序全部凭据 |
+| POST | `/recoveries/{entry_id}/open` | 重开建立恢复凭据并登记前图 |
+| POST | `/recoveries/{entry_id}/front-measurement` | 馆外前图实测签收 |
+| POST | `/recoveries/{entry_id}/back-intake` | 登记后图收件凭据（可标记传输中） |
+| POST | `/recoveries/{entry_id}/back-retry` | 重试原读数请求，传输中转已收件 |
+| POST | `/recoveries/{entry_id}/back-review` | 复核取证是否合格（不指定采用） |
+| POST | `/recoveries/{entry_id}/continue-acceptance` | 继续原验收申请，唯一生效+一次完工 |
+
+验证脚本（均使用独立临时库，不影响运行数据）：
+
+```bash
+cd backend
+.venv/bin/python -I scripts/test_restore_recovery.py  # 15 个领域用例
+.venv/bin/python -I scripts/smoke_http.py             # 真实 HTTP 端到端冒烟
+.venv/bin/python -I scripts/demo_scenario.py          # 种子 ACC-6 全场景演示
+```

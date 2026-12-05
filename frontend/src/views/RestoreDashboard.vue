@@ -181,7 +181,8 @@
 import { onMounted, ref } from 'vue'
 import { fetchJson } from '@/api/client'
 
-interface SimpleDict { [key: string]: unknown }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type SimpleDict = Record<string, any>
 
 const health = ref<SimpleDict | null>(null)
 const healthState = ref<'loading' | 'ready' | 'error'>('loading')
